@@ -1,50 +1,84 @@
-# Welcome to your Expo app 👋
+# SmartReceipt (`smartparagon`)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+SmartReceipt is a cross-platform receipt scanning, OCR, and spending-tracker app built with **Expo / React Native** (`src/`) and a **Fastify + Drizzle + TypeScript** backend (`backend/`).
 
-## Get started
+## Features
 
-1. Install dependencies
+- **Real Local & Cloud OCR + Manual Entry**: Live camera capture (with flash toggle), photo-library upload (iOS, Android, and Web), `sharp` image enhancement, automatic local **Tesseract OCR** (`OCR_PROVIDER=auto`, zero API keys required) plus optional **Gemini Vision** and **Azure Document Intelligence**, scrollable review form with quick date/time/category pills, live items↔total reconciliation, duplicate receipt warning, and manual entry.
+- **Full Receipt Lifecycle**: Create, view ticket details with deterministic SVG barcode, view original scanned photo via expiring HMAC-signed URLs, edit fields/categories/notes/line items (with optimistic locking & conflict recovery), delete receipts (with image cleanup), share, and export individual receipts as PDF.
+- **Spending Summaries, Analytics & Live Budgets**: Server-aggregated Daily/Weekly/Monthly/Yearly totals with previous-period trends, interactive 14-day SVG spending bar chart, category breakdown, top merchants, configurable monthly budget with live 80%/100% alert banners, and multi-currency support (`USD`, `EUR`, `PLN`, `GBP`, `JPY`, `CNY`, `INR`, `AUD`, `CAD`).
+- **Power Search & Archive**: "See All" archive with debounced search across stores/items/locations/notes, date range presets, category & currency filters, multi-field sorting, filtered total strip, and cursor pagination.
+- **Durable Local Persistence & Offline-First Cache**: Backend persists locally to `backend/.data/db.json` (atomic writes) when `DATABASE_URL` is unset so receipts survive restarts, and the mobile/web app caches receipts, summaries, and analytics in `AsyncStorage` for instant launches and offline reading.
+- **Profile, Data Export & Auth**: Dark mode, persisted preferences, CSV/JSON full export, live backend health diagnostics (OCR provider, database, storage, latency), local dev-header mode, and Supabase email-OTP authentication for production.
 
-   ```bash
-   npm install
-   ```
+## Quick Start
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+### 1. Start the Backend
 
 ```bash
-npm run reset-project
+cd backend
+npm install
+cp .env.example .env
+npm run dev
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+- Runs on `http://127.0.0.1:4000` (Swagger docs at `/docs`, health check at `/health`).
+- Automatically loads `backend/.env`.
+- With no `DATABASE_URL`, the server persists receipts to `backend/.data/db.json` and uses local signed-URL image storage under `backend/.data/receipt-images`.
+- For PostgreSQL / production, set `DATABASE_URL` and run `npm run db:migrate`.
 
-## Learn more
+### 2. Configure OCR (Optional)
 
-To learn more about developing your project with Expo, look at the following resources:
+The example backend configuration uses `OCR_PROVIDER=auto` for local Tesseract OCR. To use a cloud provider, configure one in `backend/.env`:
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+- **Azure Document Intelligence**:
+  - `OCR_PROVIDER=azure`
+  - `AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=...`
+  - `AZURE_DOCUMENT_INTELLIGENCE_KEY=...`
+- **Google Gemini Vision**:
+  - `OCR_PROVIDER=gemini`
+  - `GEMINI_API_KEY=...`
+  - `GEMINI_MODEL=gemini-2.5-flash` (optional)
 
-## Join the community
+### 3. Start the Expo App
 
-Join our community of developers creating universal apps.
+```bash
+npm install
+cp .env.example .env
+npx expo start
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Set `EXPO_PUBLIC_API_URL` in `.env` (default `http://127.0.0.1:4000/v1`; use your machine's LAN IP when testing on a physical phone). Production builds use Supabase email-code authentication (`EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`).
+
+After changing `app.json` plugins or native permissions, rebuild the development client; Expo Go cannot apply native configuration changes to an already-built binary.
+
+## API Endpoints
+
+- `GET /health` & `GET /ready` — Liveness & readiness probes
+- `POST /v1/ocr/receipts` — Multipart (`file`) JPEG/PNG upload with `Idempotency-Key`
+- `GET /v1/ocr/receipts/:id` — Poll OCR job status & normalized draft
+- `POST /v1/receipts` — Create receipt (linked to `scanId` or manual) with `Idempotency-Key`
+- `GET /v1/receipts` — Paginated list with optional `q`, `currency`, `category`, `from`, `to`, `sort`, `cursor`, `limit`
+- `GET /v1/receipts/summary` — Daily/Weekly/Monthly/Yearly totals & previous-period comparisons (`currency`, optional `date`)
+- `GET /v1/receipts/analytics` — 14–90 day spending series, category breakdown, top merchants, average & largest receipt (`currency`, optional `days`, `date`)
+- `GET /v1/receipts/:id` — Get receipt details
+- `PATCH /v1/receipts/:id` — Update receipt & items (requires `version` for optimistic locking)
+- `DELETE /v1/receipts/:id` — Delete receipt and stored image
+- `GET /v1/receipts/:id/image-url` — Short-lived signed URL for the scanned receipt photo
+- `GET /v1/images?token=...` — Signed local image delivery in local storage mode
+
+## Verification Commands
+
+```bash
+# Backend typecheck, build, and Vitest integration suite
+cd backend && npx tsc --noEmit && npm run build && npm test
+
+# Frontend typecheck, lint, and Web bundle export
+npx tsc --noEmit
+npm run lint
+npx expo export --platform web
+```
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
